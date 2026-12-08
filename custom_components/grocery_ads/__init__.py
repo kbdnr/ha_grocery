@@ -78,10 +78,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     domain_data[entry.entry_id] = {"coordinator": coordinator}
 
     if entry_conf["kind"] == STORE_KIND_ITEMS:
-        # The recipe overlay is matched against every store's current ads,
-        # so it's redone whenever one of them changes or goes away.
-        entry.async_on_unload(coordinator.async_add_listener(lambda: _recompute_recipes(hass)))
-        _recompute_recipes(hass)
+        # The recipe overlay and the Lowest Price / New Deals sensors are
+        # built from every store's current ads, so they're redone whenever
+        # one of them changes or goes away -- including now, since this
+        # entry's first refresh may have landed after the aggregate's.
+        entry.async_on_unload(coordinator.async_add_listener(lambda: _store_ads_changed(hass)))
+        _store_ads_changed(hass)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -103,6 +105,16 @@ async def _async_setup_mealie_entry(hass: HomeAssistant, entry: ConfigEntry) -> 
         hass, coordinator.async_refresh(), f"{DOMAIN} mealie first sync"
     )
     return True
+
+
+@callback
+def _store_ads_changed(hass: HomeAssistant) -> None:
+    _recompute_recipes(hass)
+    aggregate_coordinator = hass.data.get(DOMAIN, {}).get(AGGREGATE_COORDINATOR_KEY)
+    if aggregate_coordinator is not None:
+        # Debounced, so a burst of stores refreshing together (startup)
+        # re-reads the database once rather than once per store.
+        hass.async_create_task(aggregate_coordinator.async_request_refresh())
 
 
 @callback

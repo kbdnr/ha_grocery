@@ -482,12 +482,13 @@ creates `sensor.recipes_on_sale`.
     site, per-store ID, Prime or regular price chosen at setup).
 
 ## Open questions / next steps
-- [ ] `Database.get_latest_items()` selects `MAX(scrape_batch)` across all
-      stores, but since the HACS conversion each store's coordinator
-      inserts its own batch — so the Lowest Price and New Deals sensors
-      only ever reflect whichever store refreshed last. Noticed 2026-10-01
-      while building the recipe overlay (which avoids it by reading the
-      live coordinators); not fixed.
+- [x] ~~`Database.get_latest_items()` selects `MAX(scrape_batch)` across all
+      stores~~ — fixed 2026-12-07: latest/previous batches are now picked
+      per store, and every items store's update requests a (debounced)
+      aggregate refresh, so Lowest Price / New Deals cover all stores
+      instead of whichever one refreshed last. A store whose entry is
+      removed keeps its last batch in the aggregate views (nothing prunes
+      the db by store).
 - [ ] Whole Foods: items whose deal is a percentage off a price range or
       "Regular prices vary" are dropped (no single price) — roughly half
       the ad, including most meat and seafood. Would need `AdItem.price`
