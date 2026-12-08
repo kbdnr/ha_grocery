@@ -9,6 +9,7 @@ from .connectors.new_seasons import NewSeasonsConnector
 from .connectors.ranch99 import Ranch99Connector
 from .connectors.safeway import SafewayConnector
 from .connectors.uwajimaya import UwajimayaConnector, UwajimayaItemsConnector
+from .connectors.whole_foods import WholeFoodsConnector
 from .connectors.zupans import ZupansConnector
 
 DOMAIN = "grocery_ads"
@@ -18,6 +19,8 @@ CONF_STORE_TYPE = "store_type"
 CONF_LOCATION_ID = "location_id"
 CONF_URL = "url"
 CONF_TOKEN = "token"
+# Whole Foods: use the Prime price rather than the everyone price.
+CONF_PRIME = "prime"
 
 # Not a store: the config entry that connects a Mealie instance, picked from
 # the same dropdown as the stores and stored under the same CONF_STORE_TYPE.
@@ -30,9 +33,11 @@ STORE_KIND_FLYER = "flyer"
 
 # What a needs_location store's CONF_LOCATION_ID holds, which decides how the
 # config flow asks for it: a ZIP code typed in (the Flipp stores), or one of
-# the connector's list_locations() picked from a dropdown.
+# the connector's list_locations() picked from a dropdown, or a store ID
+# typed in and checked with the connector's lookup_location().
 LOCATION_POSTAL_CODE = "postal_code"
 LOCATION_STORE = "store"
+LOCATION_STORE_ID = "store_id"
 
 STORE_REGISTRY = {
     "hmart": {
@@ -116,6 +121,16 @@ STORE_REGISTRY = {
         "kind": STORE_KIND_ITEMS,
         "needs_location": True,
         "location_kind": LOCATION_POSTAL_CODE,
+    },
+    "whole_foods": {
+        "name": "Whole Foods Market",
+        "connector": WholeFoodsConnector,
+        "kind": STORE_KIND_ITEMS,
+        "needs_location": True,
+        "location_kind": LOCATION_STORE_ID,
+        # The setup step also asks Prime price or not (CONF_PRIME), passed
+        # to the connector as prime=.
+        "prime_option": True,
     },
 }
 

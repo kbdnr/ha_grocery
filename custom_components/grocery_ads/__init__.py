@@ -10,6 +10,7 @@ from .const import (
     AGGREGATE_COORDINATOR_KEY,
     AGGREGATE_OWNER_KEY,
     CONF_LOCATION_ID,
+    CONF_PRIME,
     CONF_STORE_TYPE,
     CONF_TOKEN,
     CONF_URL,
@@ -43,10 +44,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     db_path = Path(hass.config.path(DOMAIN, DB_FILENAME))
 
     entry_conf = STORE_REGISTRY[entry.data[CONF_STORE_TYPE]]
+    connector_kwargs = {}
     if entry_conf["needs_location"]:
-        connector = entry_conf["connector"](location_id=entry.data[CONF_LOCATION_ID])
-    else:
-        connector = entry_conf["connector"]()
+        connector_kwargs["location_id"] = entry.data[CONF_LOCATION_ID]
+    if entry_conf.get("prime_option"):
+        connector_kwargs["prime"] = entry.data.get(CONF_PRIME, False)
+    connector = entry_conf["connector"](**connector_kwargs)
     flyer_connector = entry_conf["flyer_connector"]() if "flyer_connector" in entry_conf else None
 
     coordinator = GroceryAdsCoordinator(

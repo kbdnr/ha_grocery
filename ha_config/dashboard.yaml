@@ -37,7 +37,9 @@
 #    last six also lack a clean `unit` field — Flipp's item data doesn't
 #    provide one), so they drive the Lowest Price / New Deals / Category
 #    tabs. The last six go through a shared third-party aggregator (Flipp)
-#    rather than each store's own site backend — see CLAUDE.md.
+#    rather than each store's own site backend — see CLAUDE.md. Whole
+#    Foods (sensor.whole_foods_market_ads) reads its own site's sales
+#    page, per store ID.
 #  - Flyer-only (99 Ranch, New Seasons, Market of Choice, Asian Family
 #    Market): the weekly ad is a PDF or a set of flyer images with no
 #    machine-readable item data, so they're shown directly (inline images,
@@ -175,6 +177,20 @@ views:
           {%- endif %}
 
       - type: markdown
+        title: Whole Foods Market This Week
+        content: |
+          {%- set items = state_attr('sensor.whole_foods_market_ads', 'items') or [] -%}
+          {% if items | length == 0 -%}
+          _No data yet — run the scraper._
+          {%- else -%}
+          | Item | Price | Sale |
+          | --- | --- | --- |
+          {% for item in items | sort(attribute='item_name') -%}
+          | {{ item.item_name }} | ${{ '%.2f' | format(item.price) }} | {{ item.sale_type }} |
+          {% endfor -%}
+          {%- endif %}
+
+      - type: markdown
         title: 99 Ranch Market — Weekly Flyer
         content: |
           {%- set urls = state_attr('sensor.99_ranch_market_ads', 'urls') or [] -%}
@@ -249,7 +265,7 @@ views:
     icon: mdi:cash-multiple
     cards:
       - type: markdown
-        title: Best Price Per Item (H Mart, Zupan's, Albertsons, Safeway, Fred Meyer, Grocery Outlet, Costco, Uwajimaya)
+        title: Best Price Per Item (H Mart, Zupan's, Albertsons, Safeway, Fred Meyer, Grocery Outlet, Costco, Uwajimaya, Whole Foods)
         content: |
           {%- set prices = state_attr('sensor.lowest_price', 'prices') or {} -%}
           {% if prices | length == 0 -%}
@@ -313,7 +329,8 @@ views:
                           + (state_attr('sensor.fred_meyer_ads', 'items') or [])
                           + (state_attr('sensor.grocery_outlet_ads', 'items') or [])
                           + (state_attr('sensor.costco_ads', 'items') or [])
-                          + (state_attr('sensor.uwajimaya_ads', 'items') or []) -%}
+                          + (state_attr('sensor.uwajimaya_ads', 'items') or [])
+                          + (state_attr('sensor.whole_foods_market_ads', 'items') or []) -%}
           {%- set categories = items | map(attribute='category') | map('default', 'Uncategorized', true) | unique | sort | list -%}
           {% for cat in categories -%}
           ### {{ cat if cat else 'Uncategorized' }}

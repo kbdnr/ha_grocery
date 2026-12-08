@@ -1,13 +1,14 @@
 from custom_components.grocery_ads.const import (
     LOCATION_POSTAL_CODE,
     LOCATION_STORE,
+    LOCATION_STORE_ID,
     STORE_REGISTRY,
     STORE_KIND_ITEMS,
     STORE_KIND_FLYER,
 )
 
 
-def test_registry_has_all_twelve_stores():
+def test_registry_has_all_thirteen_stores():
     assert set(STORE_REGISTRY) == {
         "hmart",
         "zupans",
@@ -21,6 +22,7 @@ def test_registry_has_all_twelve_stores():
         "fred_meyer",
         "grocery_outlet",
         "costco",
+        "whole_foods",
     }
 
 
@@ -34,6 +36,7 @@ def test_items_kind_stores():
         "grocery_outlet",
         "costco",
         "uwajimaya",
+        "whole_foods",
     ):
         assert STORE_REGISTRY[store_id]["kind"] == STORE_KIND_ITEMS
 
@@ -67,6 +70,9 @@ def test_location_stores_say_how_the_location_is_asked_for():
         elif store_id in ("99ranch", "asian_family_market"):
             assert conf["location_kind"] == LOCATION_STORE
             assert callable(conf["connector"].list_locations)
+        elif store_id == "whole_foods":
+            assert conf["location_kind"] == LOCATION_STORE_ID
+            assert callable(conf["connector"].lookup_location)
         else:
             assert conf["location_kind"] == LOCATION_POSTAL_CODE
 
@@ -74,3 +80,9 @@ def test_location_stores_say_how_the_location_is_asked_for():
 def test_registry_key_matches_connector_store_id():
     for store_id, conf in STORE_REGISTRY.items():
         assert conf["connector"].store_id == store_id
+
+
+def test_only_whole_foods_asks_about_prime():
+    assert [store_id for store_id, conf in STORE_REGISTRY.items() if conf.get("prime_option")] == [
+        "whole_foods"
+    ]

@@ -1,7 +1,7 @@
 # Grocery Ads
 
 A personal-use Home Assistant custom integration that tracks weekly grocery
-ads across twelve regional stores, and can rank your Mealie recipes by
+ads across thirteen regional stores, and can rank your Mealie recipes by
 what's on sale:
 
 - H Mart
@@ -16,6 +16,7 @@ what's on sale:
 - Fred Meyer
 - Grocery Outlet
 - Costco
+- Whole Foods Market
 
 Each store gets its own `DataUpdateCoordinator`, added as a separate config
 entry. H Mart, Zupan's, Albertsons, Safeway, Fred Meyer, Grocery Outlet,
@@ -28,13 +29,14 @@ Market, Market of Choice, and Asian Family Market don't publish item-level
 data — they publish a weekly flyer (image or PDF) — so those connectors just
 expose the current flyer URL(s) directly rather than attempting extraction.
 Uwajimaya is both: items from Flipp, plus the PDF flyer from its own site.
+Whole Foods' items come from its own per-store sales page, at either the
+Prime price or the price everyone pays (chosen at setup).
 PDF flyers embed inline on the dashboard via a small proxy view the
 integration registers (`custom_components/grocery_ads/http.py`).
 
-Whole Foods, World Foods (Barbur/Portland), and Natural Grocers were
-evaluated as additions and turned out not to be feasible (Amazon-account
-gating, no weekly-ad page, and active bot-blocking, respectively) — see
-`CLAUDE.md` for details.
+World Foods (Barbur/Portland) and Natural Grocers were evaluated as
+additions and turned out not to be feasible (no weekly-ad page, and active
+bot-blocking, respectively) — see `CLAUDE.md` for details.
 
 This is a personal project, not a general-purpose HACS listing — English
 only, no brands submission, no multi-user hardening.
@@ -55,6 +57,7 @@ What the setup dialog asks depends on the store:
 | Albertsons, Safeway, Fred Meyer, Grocery Outlet, Costco | ZIP code | 5-digit US ZIP; you get the ad for the nearest store. The ZIP is checked when you submit — one with no current ad for that chain is refused rather than set up empty. |
 | 99 Ranch Market | store, from a dropdown | The list of all stores is read from 99ranch.com. If that fails, the dialog asks for the store number instead: the last part of the store's weekly-ad page address (`99ranch.com/stores/promotions/1693` is Beaverton). |
 | Asian Family Market | store, from a dropdown | Beaverton, Bellevue, Seattle or Tukwila. |
+| Whole Foods Market | store ID, and whether to use Prime prices | The store ID is the number at the end of the store's sales page address (`wholefoodsmarket.com/sales-flyer?store-id=10654` is Lake Oswego). It's checked when you submit. With Prime on, items get their Prime price and Prime-only deals are included; off, they get the everyone price and Prime-only deals are left out. |
 
 To track two locations of one chain, add it twice. To change a location,
 delete the entry and add it again.

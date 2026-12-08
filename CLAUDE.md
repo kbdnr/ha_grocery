@@ -19,15 +19,17 @@ Lovelace dashboard.
 - Fred Meyer
 - Grocery Outlet
 - Costco
+- Whole Foods Market (added 2026-12-07)
 
 Open to adding more stores later, but the pipeline should be built so adding a
 new store means writing one new "connector" module, not touching the rest of
 the system.
 
-**Investigated and rejected (2026-09-21):** Whole Foods, World Foods
-(Barbur/Portland), and Natural Grocers were all evaluated as candidates and
-turned out not to be feasible — see their entries under "Per-store research
-findings" below for why. Not stored in `STORE_REGISTRY`.
+**Investigated and rejected (2026-09-21):** World Foods (Barbur/Portland)
+and Natural Grocers were evaluated as candidates and turned out not to be
+feasible — see their entries under "Per-store research findings" below for
+why. Not stored in `STORE_REGISTRY`. Whole Foods was rejected at the same
+time but was buildable after all (2026-12-07) — see its entry.
 
 ## Dashboard requirements
 Tabbed presentation covering all of the following views, all built from the
@@ -48,7 +50,7 @@ Services -> Add Integration, one config entry per store, rather than a
 standalone script run from cron. Each store's connector runs inside a
 `DataUpdateCoordinator` on HA's own update loop; the structured stores
 (H Mart, Zupan's, Albertsons, Safeway, Fred Meyer, Grocery Outlet, Costco,
-Uwajimaya) also feed a shared `AggregateCoordinator` that computes the lowest-price and
+Uwajimaya, Whole Foods) also feed a shared `AggregateCoordinator` that computes the lowest-price and
 new-deals views. See `docs/plans/2026-09-21-hacs-integration-design.md`
 for the full design (entity/device layout, coordinator lifecycle, config
 flow) rather than duplicating it here.
@@ -68,6 +70,7 @@ custom_components/grocery_ads/
     fred_meyer.py                     # same Flipp API (site itself is bot-blocked) -> AdItem (structured, per-zip)
     grocery_outlet.py                    # same Flipp API -> AdItem (structured, per-zip)
     costco.py                               # same Flipp API (its grocery coupon book) -> AdItem (structured, per-zip)
+    whole_foods.py                 # per-store sales page __NEXT_DATA__ -> AdItem (structured, Prime or not)
     flipp.py                                # shared helper: postal_code -> current flyer -> AdItems, used by the five above + Uwajimaya
     base.py                        # BaseConnector (AdItem) + FlyerConnector (FlyerRef) interfaces
   const.py                # DOMAIN, STORE_REGISTRY (store metadata + kind)
@@ -100,8 +103,8 @@ just locate the current flyer URL(s) and the dashboard displays it
 directly (inline image, or a link to the PDF). Stores with genuine
 structured data go through `BaseConnector` and produce real `AdItem`s —
 those are the only ones that participate in the Lowest Price / New Deals /
-Category tabs: H Mart (own VTEX API) and Zupan's (own WordPress REST API)
-source this from the store's own site backend; Albertsons, Safeway, Fred
+Category tabs: H Mart (own VTEX API), Zupan's (own WordPress REST API) and
+Whole Foods (own Next.js page data) source this from the store's own site; Albertsons, Safeway, Fred
 Meyer, and Grocery Outlet (added 2026-09-21) source it from a shared
 third-party dependency instead — see `connectors/flipp.py` and the
 per-store findings below.
@@ -297,15 +300,42 @@ tab).
 - Flipp lists two identical Uwajimaya "Indexed Weekly" flyers; either one
   is fine.
 
-### Whole Foods Market — REJECTED, no public data (2026-09-21)
-- `wholefoodsmarket.com/sales-flyer` is a JS-rendered shell with no
-  `__NEXT_DATA__`/embedded item data in the initial HTML payload, and
-  explicitly gates on an authenticated Amazon account + store selection —
-  weekly deals live behind the Amazon-integrated pricing system, not a
-  public endpoint.
-- No PDF/flipbook flyer fallback either — Whole Foods has no print-style
-  weekly ad anymore. Not buildable as either connector shape without an
-  authenticated Amazon session, which is out of scope.
+### Whole Foods Market — CONFIRMED, structured (`BaseConnector`) (2026-12-07)
+- First rejected 2026-09-21 because the bare `wholefoodsmarket.com/sales-flyer`
+  is a JS shell with no item data and pushes you to pick a store / sign in.
+  That's still true of the bare URL. With a store ID —
+  `GET /sales-flyer?store-id=<id>` — the Next.js page embeds every promotion
+  in `__NEXT_DATA__` at `props.pageProps.promotions` (plus `storeId`,
+  `storeName`). No login, no cookies; `BROWSER_HEADERS` is enough.
+  ~58 promotions a week for Lake Oswego (`10654`, the default).
+- Each promotion has `originBrandName`, `productName` (brand not included;
+  the connector joins them), `regularPrice`, `salePrice`, `primePrice`,
+  `startDate`/`endDate` (`...T05:00:00Z`, i.e. midnight Central; the date
+  part of `endDate` is the last day, a Tuesday). No category.
+- The price fields are display text, not numbers: `$2.99/lb`, `$5.54 ea`,
+  `4 for $5`, `25% off`, `$2 off`, `Buy 1, Get 1 Free`, and for wine
+  `primePrice` is `*Excluded from the extra 10% off` (so the sale price is
+  the Prime price). `regularPrice` is `$X`, `$X/lb`, a range
+  (`$7.99 to $13.99/lb`) or `Regular prices vary`. Percent/amount off and
+  BOGO are worked out from a single regular price; when the regular price
+  is a range or "vary" there's no price, and since `AdItem.price` is
+  required, the item is dropped — about half the ad, including most
+  meat/seafood (30 of 58 kept with Prime, 26 without, 2026-12-02 ad).
+  `unit` is `lb` when the price says `/lb`, else `ea`.
+- Prime or not is a per-entry choice (`CONF_PRIME`, `"prime_option": True`
+  in the registry, connector `prime=`). With Prime: the Prime price,
+  `sale_type` `"prime price"` or e.g. `"30% off with Prime"`; Prime-only
+  deals (empty `salePrice`) are included. Without: `salePrice`, and
+  Prime-only deals are dropped.
+- Store lookup: `GET /api/stores/<id>/summary` is public and returns
+  `storeId`/`displayName`; 404 for an unknown ID. Used by the config flow
+  (`lookup_location()`). There's no public ZIP -> store lookup: the site's
+  `POST /api/wwos/location/store/closest` is 403 without a browser session
+  (not pursued), so the store ID is typed in. If the page's `storeId`
+  doesn't match the requested one the connector returns no items.
+- Risk: it's page data, not an API, and Amazon gates the rest of the site
+  behind sign-in — this could go the same way.
+- `custom_components/grocery_ads/connectors/whole_foods.py`.
 
 ### World Foods Market (Barbur/Portland) — REJECTED, no weekly-ad presence (2026-09-21)
 - The old Barbur-specific site (`barburworldfoods.com/specials.asp`) has
@@ -343,6 +373,13 @@ existing entries need no migration:
   unknown ZIP with an empty list, not an HTTP error. Costco's coupon book
   came back for every ZIP tried (even 99950, Ketchikan), so the check
   doesn't catch a wrong ZIP for it.
+- `LOCATION_STORE_ID` (Whole Foods) -> step `store_id`: the store ID typed
+  in (digits), checked with the connector's `lookup_location()` (unknown ->
+  `unknown_store`; the name goes in the entry title) and then one `fetch()`
+  (no items -> `no_ad_found_store`). Stores with `"prime_option": True` get
+  a "Use Prime prices" checkbox on the same step (default on), stored as
+  `CONF_PRIME` in the entry data and passed to the connector as `prime=`
+  by `__init__.py`. Changing it means delete and re-add.
 - `LOCATION_STORE` (99 Ranch, Asian Family Market) -> step `store`: a
   dropdown of the connector's `list_locations()` (`{location_id: label}`),
   and the label goes in the entry title ("99 Ranch Market (Beaverton,
@@ -384,7 +421,15 @@ creates `sensor.recipes_on_sale`.
 - Ranking: a recipe is listed if at least one on-sale food has a fresh
   label (`FRESH_LABELS`, Mealie's default label names); score is the sum
   of log(recipes / recipes using the food) over those, so staples count
-  for almost nothing. Ties go to coverage of the whole ingredient list.
+  for almost nothing, times the weight of the best store the food is on
+  sale at (`STORE_PREFERENCE` / `STORE_WEIGHTS` in `matching.py`, added
+  2026-12-07): Zupan's 2.25, Uwajimaya 2.0, H Mart 1.75, New Seasons 1.5,
+  Whole Foods 1.25, every other store 1.0 — the user's preference for
+  specialty-store sales over the big chains (Fred Meyer, Albertsons,
+  Safeway, Grocery Outlet, Costco). Each food's offers are sorted by that
+  weight, then price, so the offer shown for an ingredient is the
+  preferred store's even when a chain has it cheaper. Ties go to coverage
+  of the whole ingredient list (unweighted).
 - `mealie.py`: `GET /api/recipes` (summaries) has no ingredients, so each
   recipe is fetched once and the food ids cached in
   `<config>/grocery_ads/mealie_recipes.json`, keyed by slug and
@@ -433,6 +478,8 @@ creates `sensor.recipes_on_sale`.
     2026-10-01, both via Flipp.
 11. ~~Recipe overlay~~ — done 2026-10-01 (`matching.py`, `mealie.py`,
     `RecipeCoordinator`, `sensor.recipes_on_sale`, Recipes dashboard tab).
+12. ~~`connectors/whole_foods.py`~~ — done 2026-12-07 (structured, own
+    site, per-store ID, Prime or regular price chosen at setup).
 
 ## Open questions / next steps
 - [ ] `Database.get_latest_items()` selects `MAX(scrape_batch)` across all
@@ -441,6 +488,10 @@ creates `sensor.recipes_on_sale`.
       only ever reflect whichever store refreshed last. Noticed 2026-10-01
       while building the recipe overlay (which avoids it by reading the
       live coordinators); not fixed.
+- [ ] Whole Foods: items whose deal is a percentage off a price range or
+      "Regular prices vary" are dropped (no single price) — roughly half
+      the ad, including most meat and seafood. Would need `AdItem.price`
+      to be optional, which touches db.py and the aggregate views.
 - [ ] Recipe overlay: no seasonality yet, and `FRESH_LABELS` /
       the matcher's word lists are constants rather than configuration.
 - [x] ~~Set up the cron schedule~~ — no longer applicable: the HACS
