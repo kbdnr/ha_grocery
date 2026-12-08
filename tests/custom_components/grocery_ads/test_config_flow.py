@@ -326,6 +326,78 @@ async def test_postal_code_check_unreachable_shows_cannot_connect(hass):
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+WHOLE_FOODS = "custom_components.grocery_ads.connectors.whole_foods.WholeFoodsConnector"
+
+
+async def _start_whole_foods_step(hass):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"store_type": "whole_foods"}
+    )
+
+
+@pytest.mark.asyncio
+async def test_whole_foods_asks_for_store_id_and_prime(hass):
+    result = await _start_whole_foods_step(hass)
+    assert result["type"] == data_entry_flow.FlowResultType.FORM
+    assert result["step_id"] == "store_id"
+    assert set(result["data_schema"].schema) == {"location_id", "prime"}
+
+    with patch(f"{WHOLE_FOODS}.lookup_location", return_value="Lake Oswego"), patch(
+        f"{WHOLE_FOODS}.fetch", return_value=[object()]
+    ), patch("custom_components.grocery_ads.async_setup_entry", return_value=True):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"location_id": " 10654 ", "prime": True}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] == data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Whole Foods Market (Lake Oswego)"
+    assert result["data"] == {"store_type": "whole_foods", "location_id": "10654", "prime": True}
+
+
+@pytest.mark.asyncio
+async def test_whole_foods_without_prime_is_stored(hass):
+    result = await _start_whole_foods_step(hass)
+    with patch(f"{WHOLE_FOODS}.lookup_location", return_value="Lake Oswego"), patch(
+        f"{WHOLE_FOODS}.fetch", return_value=[object()]
+    ), patch("custom_components.grocery_ads.async_setup_entry", return_value=True):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"location_id": "10654", "prime": False}
+        )
+        await hass.async_block_till_done()
+    assert result["data"]["prime"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("store_name", "items", "error"),
+    [(None, [], "unknown_store"), ("Lake Oswego", [], "no_ad_found_store")],
+)
+async def test_whole_foods_bad_store_id_is_rejected(hass, store_name, items, error):
+    result = await _start_whole_foods_step(hass)
+    with patch(f"{WHOLE_FOODS}.lookup_location", return_value=store_name), patch(
+        f"{WHOLE_FOODS}.fetch", return_value=items
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"location_id": "99999", "prime": True}
+        )
+    assert result["type"] == data_entry_flow.FlowResultType.FORM
+    assert result["errors"] == {"location_id": error}
+
+
+@pytest.mark.asyncio
+async def test_whole_foods_store_id_must_be_a_number(hass):
+    result = await _start_whole_foods_step(hass)
+    with patch(f"{WHOLE_FOODS}.lookup_location") as lookup:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"location_id": "Lake Oswego", "prime": True}
+        )
+    assert result["errors"] == {"location_id": "invalid_store_number"}
+    lookup.assert_not_called()
+
+
 def test_every_form_field_and_error_has_a_label():
     import json
     import re

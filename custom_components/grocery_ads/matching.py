@@ -15,6 +15,22 @@ from __future__ import annotations
 import math
 import re
 
+# Stores whose sales count for more, best first (STORE_REGISTRY keys): the
+# specialty stores, whose deals are the reason to go there, ahead of the
+# big chains (Fred Meyer, Albertsons, Safeway, Grocery Outlet, Costco), which
+# have something on sale every week anyway. Each step down is a quarter less;
+# any store not listed counts 1.0.
+STORE_PREFERENCE = ("zupans", "uwajimaya", "hmart", "new_seasons", "whole_foods")
+STORE_WEIGHTS = {
+    store: 1.0 + 0.25 * (len(STORE_PREFERENCE) - position)
+    for position, store in enumerate(STORE_PREFERENCE)
+}
+
+
+def store_weight(store: str) -> float:
+    return STORE_WEIGHTS.get(store, 1.0)
+
+
 # Mealie food labels where an ad hit says something about what to cook this
 # week. A recipe needs at least one of these on sale to be listed at all;
 # pantry and snack matches (olive oil, pasta, cookies) only add detail.
@@ -169,7 +185,8 @@ class FoodIndex:
 
 
 def find_offers(items, index: FoodIndex) -> dict[str, list[dict]]:
-    """Groups ad items by the food they match, cheapest first.
+    """Groups ad items by the food they match: preferred stores first
+    (STORE_PREFERENCE), cheapest first within a store's weight.
 
     `items` are AdItems (anything with store/item_name/price).
     """
@@ -180,7 +197,7 @@ def find_offers(items, index: FoodIndex) -> dict[str, list[dict]]:
                 {"store": item.store, "item": item.item_name, "price": item.price}
             )
     for food_offers in offers.values():
-        food_offers.sort(key=lambda offer: offer["price"])
+        food_offers.sort(key=lambda offer: (-store_weight(offer["store"]), offer["price"]))
     return offers
 
 
@@ -194,8 +211,10 @@ def rank_recipes(
     `recipes` maps slug -> {"name": ..., "foods": [food ids]}. Each on-sale
     ingredient counts by how rare it is across all recipes, so butter and
     eggs (in the ad every week, in a thousand recipes) don't outrank the
-    week's actual specials. Ties go to the recipe with more of its
-    ingredients covered.
+    week's actual specials, and by the weight of the best store it's on
+    sale at (STORE_PREFERENCE), so a Zupan's salmon special counts 2.25x a
+    Fred Meyer one. Ties go to the recipe with more of its ingredients
+    covered (rarity only, not store).
     """
     usable = {slug: recipe for slug, recipe in recipes.items() if recipe.get("foods")}
     used_in: dict[str, int] = {}
@@ -211,7 +230,11 @@ def rank_recipes(
         fresh_on_sale = on_sale & index.fresh
         if not fresh_on_sale:
             continue
-        score = sum(rarity[food_id] for food_id in fresh_on_sale)
+        # offers are sorted best store first, so [0] holds the best weight.
+        score = sum(
+            rarity[food_id] * store_weight(offers[food_id][0]["store"])
+            for food_id in fresh_on_sale
+        )
         total = sum(rarity[food_id] for food_id in food_ids)
         covered = sum(rarity[food_id] for food_id in on_sale) / total if total else 0.0
         matches = [

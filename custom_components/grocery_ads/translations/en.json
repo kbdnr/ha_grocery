@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add a store",
-        "description": "Each store is added separately, so run this once per store. Chains whose ad differs by location ask one more question: a ZIP code (Albertsons, Safeway, Fred Meyer, Grocery Outlet, Costco) or which store (99 Ranch Market, Asian Family Market). The rest have a single ad and are added straight away.",
+        "description": "Each store is added separately, so run this once per store. Chains whose ad differs by location ask one more question: a ZIP code (Albertsons, Safeway, Fred Meyer, Grocery Outlet, Costco), which store (99 Ranch Market, Asian Family Market), or a store ID (Whole Foods Market). The rest have a single ad and are added straight away.",
         "data": {
           "store_type": "Store"
         },
@@ -38,6 +38,18 @@
           "location_id": "Store number"
         }
       },
+      "store_id": {
+        "title": "Store ID",
+        "description": "{store}'s sales differ per store. Find your store on the store's website and open its weekly sales: the store ID is the number at the end of the page address, for example 10654 in {example_url}.",
+        "data": {
+          "location_id": "Store ID",
+          "prime": "Use Prime prices"
+        },
+        "data_description": {
+          "location_id": "To track a second store, add {store} again with another ID.",
+          "prime": "On: each item's Prime member price, and Prime-only deals are included. Off: the price everyone pays, and Prime-only deals are left out. To change this later, delete the store and add it again."
+        }
+      },
       "mealie": {
         "title": "Connect Mealie",
         "description": "Ranks your Mealie recipes by which ingredients are in this week's ads. Only ever reads from Mealie.",
@@ -55,6 +67,8 @@
       "invalid_postal_code": "Enter a 5-digit US ZIP code.",
       "no_ad_found": "No current ad was found for this store near that ZIP code. Check the ZIP, or try a neighbouring one.",
       "invalid_store_number": "Enter the store number.",
+      "unknown_store": "No store has that ID. Check the number at the end of your store's sales page address.",
+      "no_ad_found_store": "That store has no current sales listed. Check the store ID, or try again later.",
       "cannot_connect": "Couldn't reach the service. Check the address and your connection, then try again.",
       "invalid_auth": "Mealie rejected the API token."
     },

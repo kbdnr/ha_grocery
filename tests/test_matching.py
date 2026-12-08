@@ -2,7 +2,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.grocery_ads.matching import FoodIndex, find_offers, rank_recipes
+from custom_components.grocery_ads.matching import (
+    STORE_WEIGHTS,
+    FoodIndex,
+    find_offers,
+    rank_recipes,
+    store_weight,
+)
 
 
 def _food(name, label="Vegetables & Greens", aliases=(), plural=None):
@@ -108,6 +114,48 @@ def test_find_offers_groups_by_food_cheapest_first(index):
     assert offers["salmon"][0] == {
         "store": "fred_meyer", "item": "Fresh Wild-Caught Coho Salmon Fillets", "price": 7.99,
     }
+
+
+def test_find_offers_puts_preferred_stores_ahead_of_cheaper_chains(index):
+    offers = find_offers(
+        [
+            _item("fred_meyer", "Fresh Wild-Caught Coho Salmon Fillets", 7.99),
+            _item("whole_foods", "Wild Caught Sockeye Salmon Fillets", 12.99),
+            _item("zupans", "Wild King Salmon Fillet", 19.99),
+            _item("uwajimaya", "Salmon Fillet", 11.99),
+            _item("hmart", "Atlantic Salmon Fillet", 10.99),
+            _item("safeway", "Aqua Star Salmon Fillets", 6.99),
+        ],
+        index,
+    )
+
+    assert [offer["store"] for offer in offers["salmon"]] == [
+        "zupans", "uwajimaya", "hmart", "whole_foods", "safeway", "fred_meyer",
+    ]
+
+
+def test_store_weights_follow_the_preference_order():
+    assert STORE_WEIGHTS == {
+        "zupans": 2.25, "uwajimaya": 2.0, "hmart": 1.75, "new_seasons": 1.5, "whole_foods": 1.25,
+    }
+    assert store_weight("fred_meyer") == store_weight("albertsons") == 1.0
+
+
+def test_rank_recipes_counts_a_preferred_store_sale_for_more(index):
+    recipes = {
+        "salmon-dinner": {"name": "Salmon Dinner", "foods": ["salmon", "rice"]},
+        "shrimp-dinner": {"name": "Shrimp Dinner", "foods": ["shrimp", "rice"]},
+        "pasta": {"name": "Pasta", "foods": ["pasta"]},
+    }
+    offers = {
+        "salmon": [{"store": "fred_meyer", "item": "Salmon", "price": 7.99}],
+        "shrimp": [{"store": "zupans", "item": "Shrimp", "price": 12.99}],
+    }
+
+    ranked = rank_recipes(recipes, offers, index)
+
+    # salmon and shrimp are equally rare; the Zupan's sale wins
+    assert [recipe["slug"] for recipe in ranked] == ["shrimp-dinner", "salmon-dinner"]
 
 
 def _offers(*food_ids):

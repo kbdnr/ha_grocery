@@ -9,12 +9,14 @@ from homeassistant import config_entries
 
 from .const import (
     CONF_LOCATION_ID,
+    CONF_PRIME,
     CONF_STORE_TYPE,
     CONF_TOKEN,
     CONF_URL,
     DOMAIN,
     ENTRY_TYPE_MEALIE,
     LOCATION_POSTAL_CODE,
+    LOCATION_STORE_ID,
     MEALIE_ENTRY_NAME,
     STORE_REGISTRY,
 )
@@ -25,6 +27,7 @@ _POSTAL_CODE_RE = re.compile(r"\d{5}")
 # directly into translation strings.
 _RANCH99_AD_URL_EXAMPLE = "99ranch.com/stores/promotions/1693"
 _MEALIE_URL_EXAMPLE = "http://192.168.1.10:9000"
+_WHOLE_FOODS_AD_URL_EXAMPLE = "wholefoodsmarket.com/sales-flyer?store-id=10654"
 
 
 class GroceryAdsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -44,6 +47,8 @@ class GroceryAdsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return await self._create_entry()
             if conf["location_kind"] == LOCATION_POSTAL_CODE:
                 return await self.async_step_postal_code()
+            if conf["location_kind"] == LOCATION_STORE_ID:
+                return await self.async_step_store_id()
             return await self.async_step_store()
 
         options = {key: conf["name"] for key, conf in STORE_REGISTRY.items()}
@@ -123,6 +128,55 @@ class GroceryAdsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             },
         )
 
+    async def async_step_store_id(self, user_input: dict | None = None):
+        """A store ID typed in, checked against the store's own lookup, plus
+        (for stores with a member price, i.e. Whole Foods) which price to use."""
+        conf = STORE_REGISTRY[self._store_type]
+        errors = {}
+        if user_input is not None:
+            location_id = user_input[CONF_LOCATION_ID].strip()
+            prime = bool(user_input.get(CONF_PRIME, False))
+            if not location_id.isdigit():
+                errors[CONF_LOCATION_ID] = "invalid_store_number"
+            else:
+                connector_kwargs = {"location_id": location_id}
+                if conf.get("prime_option"):
+                    connector_kwargs["prime"] = prime
+                connector = conf["connector"](**connector_kwargs)
+                try:
+                    store_name = await self.hass.async_add_executor_job(
+                        conf["connector"].lookup_location, location_id
+                    )
+                    items = (
+                        await self.hass.async_add_executor_job(connector.fetch)
+                        if store_name
+                        else []
+                    )
+                except (requests.RequestException, KeyError, ValueError):
+                    errors["base"] = "cannot_connect"
+                else:
+                    if not store_name:
+                        errors[CONF_LOCATION_ID] = "unknown_store"
+                    elif not items:
+                        errors[CONF_LOCATION_ID] = "no_ad_found_store"
+                    else:
+                        extra = {CONF_PRIME: prime} if conf.get("prime_option") else {}
+                        return await self._create_entry(location_id, store_name, extra)
+
+        fields = {vol.Required(CONF_LOCATION_ID): str}
+        if conf.get("prime_option"):
+            fields[vol.Required(CONF_PRIME, default=True)] = bool
+        schema = self.add_suggested_values_to_schema(vol.Schema(fields), user_input)
+        return self.async_show_form(
+            step_id="store_id",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={
+                "store": conf["name"],
+                "example_url": _WHOLE_FOODS_AD_URL_EXAMPLE,
+            },
+        )
+
     async def async_step_mealie(self, user_input: dict | None = None):
         errors = {}
         if user_input is not None:
@@ -154,9 +208,14 @@ class GroceryAdsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={"example_url": _MEALIE_URL_EXAMPLE},
         )
 
-    async def _create_entry(self, location_id: str | None = None, location_name: str | None = None):
+    async def _create_entry(
+        self,
+        location_id: str | None = None,
+        location_name: str | None = None,
+        extra_data: dict | None = None,
+    ):
         name = STORE_REGISTRY[self._store_type]["name"]
-        data = {CONF_STORE_TYPE: self._store_type}
+        data = {CONF_STORE_TYPE: self._store_type, **(extra_data or {})}
         if location_id is not None:
             data[CONF_LOCATION_ID] = location_id
             name = f"{name} ({location_name or location_id})"
